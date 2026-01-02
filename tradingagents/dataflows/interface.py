@@ -16,6 +16,13 @@ from .alpha_vantage import (
     get_news as get_alpha_vantage_news
 )
 from .alpha_vantage_common import AlphaVantageRateLimitError
+from .options_data import (
+    get_options_chain as get_yfinance_options_chain,
+    get_implied_volatility as get_yfinance_implied_volatility,
+    get_options_greeks as get_yfinance_options_greeks,
+    get_put_call_ratio as get_yfinance_put_call_ratio,
+    get_options_volume as get_yfinance_options_volume,
+)
 
 # Configuration and routing logic
 from .config import get_config
@@ -50,6 +57,16 @@ TOOLS_CATEGORIES = {
             "get_global_news",
             "get_insider_sentiment",
             "get_insider_transactions",
+        ]
+    },
+    "options_data": {
+        "description": "Options chain and derivatives data",
+        "tools": [
+            "get_options_chain",
+            "get_implied_volatility",
+            "get_options_greeks",
+            "get_put_call_ratio",
+            "get_options_volume",
         ]
     }
 }
@@ -113,6 +130,22 @@ VENDOR_METHODS = {
         "alpha_vantage": get_alpha_vantage_insider_transactions,
         "yfinance": get_yfinance_insider_transactions,
         "local": get_finnhub_company_insider_transactions,
+    },
+    # options_data
+    "get_options_chain": {
+        "yfinance": get_yfinance_options_chain,
+    },
+    "get_implied_volatility": {
+        "yfinance": get_yfinance_implied_volatility,
+    },
+    "get_options_greeks": {
+        "yfinance": get_yfinance_options_greeks,
+    },
+    "get_put_call_ratio": {
+        "yfinance": get_yfinance_put_call_ratio,
+    },
+    "get_options_volume": {
+        "yfinance": get_yfinance_options_volume,
     },
 }
 

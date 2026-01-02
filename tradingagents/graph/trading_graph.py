@@ -35,6 +35,13 @@ from tradingagents.agents.utils.agent_utils import (
     get_insider_transactions,
     get_global_news
 )
+from tradingagents.agents.utils.options_tools import (
+    get_options_chain,
+    get_implied_volatility,
+    get_options_greeks,
+    get_put_call_ratio,
+    get_options_volume,
+)
 
 from .conditional_logic import ConditionalLogic
 from .setup import GraphSetup
@@ -153,6 +160,16 @@ class TradingAgentsGraph:
                     get_balance_sheet,
                     get_cashflow,
                     get_income_statement,
+                ]
+            ),
+            "options": ToolNode(
+                [
+                    # Options analysis tools
+                    get_options_chain,
+                    get_implied_volatility,
+                    get_options_greeks,
+                    get_put_call_ratio,
+                    get_options_volume,
                 ]
             ),
         }
