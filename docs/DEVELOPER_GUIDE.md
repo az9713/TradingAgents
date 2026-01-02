@@ -1,5 +1,7 @@
 # TradingAgents Developer Guide
 
+> **Note:** This documentation is for an enhanced fork of the original [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) framework, extended with Options Analysis, Paper Trading, Backtesting, and Custom Agent Builder features.
+
 A comprehensive guide for developers who want to understand, modify, and extend the TradingAgents framework. This guide assumes you have programming experience (C, C++, Java) but are new to Python, LLM applications, and modern web development patterns.
 
 ---
@@ -21,6 +23,10 @@ A comprehensive guide for developers who want to understand, modify, and extend 
 13. [Testing and Debugging](#13-testing-and-debugging)
 14. [Common Patterns and Best Practices](#14-common-patterns-and-best-practices)
 15. [Troubleshooting Guide](#15-troubleshooting-guide)
+16. [Options Chain Data Module](#16-options-chain-data-module)
+17. [Paper Trading System](#17-paper-trading-system)
+18. [Backtesting Engine](#18-backtesting-engine)
+19. [Custom Agent Builder](#19-custom-agent-builder)
 
 ---
 
@@ -1397,6 +1403,1164 @@ pip install -r requirements.txt
 
 ---
 
+## 16. Options Chain Data Module
+
+The Options Chain Data module provides comprehensive options market analysis for trading decisions.
+
+### Architecture Overview
+
+```
+tradingagents/
+├── dataflows/
+│   └── options_data.py         # Core options data fetching
+└── agents/utils/
+    └── options_tools.py        # LangChain tool wrappers
+```
+
+### Core Components
+
+**File:** `tradingagents/dataflows/options_data.py`
+
+```python
+class OptionsDataProvider:
+    """
+    Fetches and processes options chain data using yfinance.
+
+    Key methods:
+    - get_options_chain(): Full chain with Greeks and IV
+    - get_put_call_ratio(): Market sentiment indicator
+    - get_max_pain(): Price where most options expire worthless
+    - analyze_unusual_activity(): Volume spike detection
+    """
+```
+
+### Data Structures
+
+```python
+# Options chain entry structure
+{
+    "strike": 150.0,
+    "expiration": "2024-02-16",
+    "type": "call",
+    "lastPrice": 5.25,
+    "bid": 5.20,
+    "ask": 5.30,
+    "volume": 1500,
+    "openInterest": 5000,
+    "impliedVolatility": 0.35,
+    "inTheMoney": True,
+    # Greeks (calculated)
+    "delta": 0.65,
+    "gamma": 0.03,
+    "theta": -0.05,
+    "vega": 0.12
+}
+```
+
+### Tool Reference
+
+| Tool | Parameters | Returns |
+|------|------------|---------|
+| `get_options_chain` | symbol, expiration_date | Full chain with Greeks |
+| `get_put_call_ratio` | symbol | Ratio + interpretation |
+| `get_max_pain` | symbol, expiration_date | Max pain price |
+| `get_implied_volatility_surface` | symbol | IV across strikes/expirations |
+| `analyze_unusual_activity` | symbol, threshold | Volume anomalies |
+
+### Implementation Details
+
+#### Greeks Calculation
+
+The module calculates Greeks using the Black-Scholes model:
+
+```python
+def _calculate_greeks(self, option_data: dict, spot_price: float,
+                      risk_free_rate: float = 0.05) -> dict:
+    """
+    Calculate option Greeks.
+
+    Delta: Rate of change in option price vs underlying
+    Gamma: Rate of change in delta
+    Theta: Time decay per day
+    Vega: Sensitivity to IV changes
+    """
+    # Black-Scholes implementation
+    d1 = (np.log(spot_price / strike) +
+          (risk_free_rate + 0.5 * iv**2) * time_to_exp) / (iv * np.sqrt(time_to_exp))
+    d2 = d1 - iv * np.sqrt(time_to_exp)
+
+    delta = norm.cdf(d1) if is_call else norm.cdf(d1) - 1
+    gamma = norm.pdf(d1) / (spot_price * iv * np.sqrt(time_to_exp))
+    # ... theta, vega calculations
+```
+
+#### Put/Call Ratio Analysis
+
+```python
+def get_put_call_ratio(self, symbol: str) -> dict:
+    """
+    Calculate and interpret put/call ratio.
+
+    Returns:
+        {
+            "ratio": 0.85,
+            "interpretation": "neutral",  # bullish < 0.7, bearish > 1.0
+            "put_volume": 15000,
+            "call_volume": 17647
+        }
+    """
+```
+
+### Extending the Options Module
+
+#### Adding New Metrics
+
+```python
+# 1. Add calculation method to OptionsDataProvider
+def get_skew_index(self, symbol: str, expiration: str) -> dict:
+    """Calculate volatility skew across strikes."""
+    chain = self._fetch_chain(symbol, expiration)
+    # Calculate IV difference between OTM puts and calls
+    return {"skew": skew_value, "interpretation": "..."}
+
+# 2. Create tool wrapper in options_tools.py
+@tool
+def get_volatility_skew(symbol: str, expiration_date: str) -> str:
+    """
+    Get volatility skew for options analysis.
+
+    Args:
+        symbol: Stock ticker
+        expiration_date: Option expiration date
+
+    Returns:
+        Skew analysis with interpretation
+    """
+    provider = OptionsDataProvider()
+    return str(provider.get_skew_index(symbol, expiration_date))
+
+# 3. Register tool with analyst agents
+# In trading_graph.py, add to relevant ToolNode
+```
+
+#### Adding Alternative Data Sources
+
+```python
+# tradingagents/dataflows/options_vendor.py
+
+def get_options_chain_cboe(symbol: str, expiration: str) -> dict:
+    """CBOE implementation for options data."""
+    # Your CBOE API implementation
+    pass
+
+# Register in interface.py
+VENDOR_METHODS["get_options_chain"] = {
+    "yfinance": get_options_chain_yfinance,
+    "cboe": get_options_chain_cboe,  # Add new vendor
+}
+```
+
+### Integration with Agents
+
+Options tools are automatically bound to analyst agents:
+
+```python
+# In trading_graph.py create_tool_nodes()
+options_tools = [
+    get_options_chain,
+    get_put_call_ratio,
+    get_max_pain,
+    analyze_unusual_activity,
+]
+
+self.tools["market_tools"].extend(options_tools)
+```
+
+---
+
+## 17. Paper Trading System
+
+The Paper Trading System provides a complete virtual trading environment for testing strategies without real capital.
+
+### Architecture Overview
+
+```
+tradingagents/paper_trading/
+├── __init__.py           # Module exports
+├── portfolio.py          # Virtual portfolio management
+├── order_executor.py     # Order execution simulation
+├── market_simulator.py   # Price/fill simulation
+├── position_tracker.py   # Position and P&L tracking
+└── reporting.py          # Performance reports
+```
+
+### Class Hierarchy
+
+```
+PaperTradingEngine
+    ├── VirtualPortfolio
+    │   ├── positions: Dict[str, Position]
+    │   ├── cash: float
+    │   └── transaction_history: List[Transaction]
+    │
+    ├── OrderExecutor
+    │   ├── pending_orders: List[Order]
+    │   └── execution_model: ExecutionModel
+    │
+    └── MarketSimulator
+        ├── slippage_model: SlippageModel
+        └── fill_probability_model: FillModel
+```
+
+### Core Components
+
+#### VirtualPortfolio
+
+```python
+class VirtualPortfolio:
+    """
+    Manages virtual positions and cash.
+
+    Key methods:
+    - buy(symbol, shares, price) -> Transaction
+    - sell(symbol, shares, price) -> Transaction
+    - get_total_value(current_prices) -> float
+    - get_positions() -> Dict[str, Position]
+    """
+
+    def __init__(self, initial_cash: float = 100000.0):
+        self.cash = initial_cash
+        self.positions: Dict[str, Position] = {}
+        self.transaction_history: List[Transaction] = []
+
+    def buy(self, symbol: str, shares: int, price: float,
+            commission: float = 0.0) -> Transaction:
+        """
+        Execute a buy order.
+
+        Args:
+            symbol: Stock ticker
+            shares: Number of shares
+            price: Execution price
+            commission: Trading commission
+
+        Returns:
+            Transaction record
+
+        Raises:
+            InsufficientFundsError: If not enough cash
+        """
+        total_cost = (shares * price) + commission
+        if total_cost > self.cash:
+            raise InsufficientFundsError(f"Need ${total_cost}, have ${self.cash}")
+
+        self.cash -= total_cost
+        # Update position...
+```
+
+#### OrderExecutor
+
+```python
+class OrderExecutor:
+    """
+    Simulates order execution with realistic fills.
+
+    Supports:
+    - Market orders (immediate execution)
+    - Limit orders (price-conditional)
+    - Stop orders (triggered on price movement)
+    - Stop-limit orders (combination)
+    """
+
+    class Order(TypedDict):
+        symbol: str
+        side: Literal["buy", "sell"]
+        order_type: Literal["market", "limit", "stop", "stop_limit"]
+        quantity: int
+        limit_price: Optional[float]
+        stop_price: Optional[float]
+        time_in_force: Literal["day", "gtc", "ioc"]
+
+    def submit_order(self, order: Order) -> str:
+        """Submit order, returns order_id."""
+
+    def check_fills(self, current_prices: Dict[str, float]) -> List[Fill]:
+        """Check pending orders against current prices."""
+```
+
+#### MarketSimulator
+
+```python
+class MarketSimulator:
+    """
+    Simulates realistic market conditions.
+
+    Features:
+    - Slippage modeling (price impact)
+    - Partial fills for large orders
+    - Bid-ask spread simulation
+    """
+
+    def calculate_execution_price(
+        self,
+        symbol: str,
+        side: str,
+        quantity: int,
+        order_type: str,
+        market_price: float
+    ) -> float:
+        """
+        Calculate realistic execution price with slippage.
+
+        Slippage model: price_impact = base_slippage * sqrt(quantity / avg_volume)
+        """
+        avg_volume = self._get_avg_volume(symbol)
+        base_slippage = 0.001  # 0.1% base
+
+        impact = base_slippage * np.sqrt(quantity / avg_volume)
+
+        if side == "buy":
+            return market_price * (1 + impact)
+        else:
+            return market_price * (1 - impact)
+```
+
+### State Persistence
+
+```python
+class PortfolioPersistence:
+    """Save and load portfolio state."""
+
+    def save(self, portfolio: VirtualPortfolio, path: str):
+        """Save portfolio to JSON file."""
+        state = {
+            "cash": portfolio.cash,
+            "positions": {
+                symbol: {
+                    "shares": pos.shares,
+                    "avg_cost": pos.avg_cost,
+                    "realized_pnl": pos.realized_pnl
+                }
+                for symbol, pos in portfolio.positions.items()
+            },
+            "transactions": [t.to_dict() for t in portfolio.transaction_history]
+        }
+        with open(path, "w") as f:
+            json.dump(state, f, indent=2)
+
+    def load(self, path: str) -> VirtualPortfolio:
+        """Load portfolio from JSON file."""
+        with open(path) as f:
+            state = json.load(f)
+        # Reconstruct portfolio...
+```
+
+### Usage Examples
+
+#### Basic Trading Session
+
+```python
+from tradingagents.paper_trading import PaperTradingEngine
+
+# Initialize with $100k
+engine = PaperTradingEngine(initial_cash=100000)
+
+# Execute trades
+engine.buy("AAPL", shares=100, price=150.00)
+engine.buy("GOOGL", shares=50, price=140.00)
+
+# Check portfolio
+print(engine.get_portfolio_summary())
+# Output:
+# Cash: $78,000.00
+# Positions:
+#   AAPL: 100 shares @ $150.00 = $15,000.00
+#   GOOGL: 50 shares @ $140.00 = $7,000.00
+# Total Value: $100,000.00
+
+# Later, sell with profit
+engine.sell("AAPL", shares=50, price=160.00)
+print(engine.get_realized_pnl())  # $500.00
+```
+
+#### Limit Orders
+
+```python
+# Place limit order
+order_id = engine.submit_limit_order(
+    symbol="NVDA",
+    side="buy",
+    quantity=25,
+    limit_price=450.00,
+    time_in_force="gtc"
+)
+
+# Simulate market update
+engine.update_prices({"NVDA": 448.50})
+
+# Check if order filled
+fills = engine.check_pending_orders()
+# Order fills at $448.50 (better than limit)
+```
+
+### Extending the System
+
+#### Custom Slippage Model
+
+```python
+class VolumeWeightedSlippage(SlippageModel):
+    """Custom slippage based on order size vs volume."""
+
+    def calculate_slippage(self, symbol: str, quantity: int,
+                          side: str, market_data: dict) -> float:
+        volume = market_data["volume"]
+        participation_rate = quantity / volume
+
+        # Higher participation = more slippage
+        if participation_rate < 0.01:
+            return 0.0005  # 5 bps
+        elif participation_rate < 0.05:
+            return 0.001   # 10 bps
+        else:
+            return 0.002 + (participation_rate * 0.01)
+
+# Use custom model
+engine = PaperTradingEngine(
+    slippage_model=VolumeWeightedSlippage()
+)
+```
+
+#### Adding Options Trading
+
+```python
+class OptionsPortfolio(VirtualPortfolio):
+    """Extended portfolio supporting options."""
+
+    def buy_option(self, symbol: str, expiration: str, strike: float,
+                   option_type: str, contracts: int, premium: float):
+        """Buy options contracts."""
+        total_cost = contracts * 100 * premium  # 100 shares per contract
+        # Track option position...
+
+    def exercise_option(self, position_id: str):
+        """Exercise option position."""
+        # Convert to stock position...
+```
+
+### Integration with TradingAgentsGraph
+
+```python
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+from tradingagents.paper_trading import PaperTradingEngine
+
+# Create paper trading engine
+paper_engine = PaperTradingEngine(initial_cash=100000)
+
+# Run analysis
+ta = TradingAgentsGraph(config=config)
+state, decision = ta.propagate("AAPL", "2024-05-10")
+
+# Execute recommendation
+if "BUY" in decision:
+    # Parse quantity from decision
+    shares = extract_shares(decision)
+    current_price = get_current_price("AAPL")
+    paper_engine.buy("AAPL", shares, current_price)
+
+# Save state for next session
+paper_engine.save_state("portfolio_2024_05_10.json")
+```
+
+---
+
+## 18. Backtesting Engine
+
+The Backtesting Engine enables historical performance evaluation of trading strategies.
+
+### Architecture Overview
+
+```
+tradingagents/backtesting/
+├── __init__.py           # Module exports
+├── engine.py             # Core backtesting logic
+├── data_loader.py        # Historical data management
+├── metrics.py            # Performance calculations
+├── strategy.py           # Strategy base classes
+└── report.py             # Report generation
+```
+
+### Core Components
+
+#### BacktestEngine
+
+```python
+class BacktestEngine:
+    """
+    Runs historical simulations of trading strategies.
+
+    Workflow:
+    1. Load historical data for date range
+    2. Initialize virtual portfolio
+    3. For each trading day:
+       a. Run TradingAgents analysis
+       b. Execute trading signals
+       c. Update portfolio values
+    4. Calculate performance metrics
+    5. Generate report
+    """
+
+    def __init__(
+        self,
+        strategy: TradingStrategy,
+        initial_capital: float = 100000,
+        commission: float = 0.001,  # 0.1%
+        slippage: float = 0.0005,   # 0.05%
+    ):
+        self.strategy = strategy
+        self.initial_capital = initial_capital
+        self.commission = commission
+        self.slippage = slippage
+        self.results: Optional[BacktestResults] = None
+```
+
+#### Performance Metrics
+
+```python
+class PerformanceMetrics:
+    """
+    Calculate comprehensive performance statistics.
+
+    Metrics calculated:
+    - Total return (%)
+    - Annualized return (%)
+    - Sharpe ratio (risk-adjusted return)
+    - Sortino ratio (downside risk-adjusted)
+    - Maximum drawdown (%)
+    - Calmar ratio (return / max drawdown)
+    - Win rate (% profitable trades)
+    - Profit factor (gross profit / gross loss)
+    - Average trade duration
+    """
+
+    @staticmethod
+    def sharpe_ratio(returns: pd.Series, risk_free_rate: float = 0.02) -> float:
+        """
+        Calculate Sharpe ratio.
+
+        Formula: (mean_return - risk_free_rate) / std_return * sqrt(252)
+        """
+        excess_returns = returns - risk_free_rate / 252
+        if returns.std() == 0:
+            return 0.0
+        return (excess_returns.mean() / returns.std()) * np.sqrt(252)
+
+    @staticmethod
+    def max_drawdown(equity_curve: pd.Series) -> float:
+        """
+        Calculate maximum drawdown.
+
+        Formula: max((peak - trough) / peak)
+        """
+        rolling_max = equity_curve.expanding().max()
+        drawdowns = (equity_curve - rolling_max) / rolling_max
+        return abs(drawdowns.min())
+
+    @staticmethod
+    def sortino_ratio(returns: pd.Series, risk_free_rate: float = 0.02) -> float:
+        """
+        Calculate Sortino ratio (only penalizes downside volatility).
+        """
+        excess_returns = returns - risk_free_rate / 252
+        downside_returns = returns[returns < 0]
+        downside_std = downside_returns.std()
+        if downside_std == 0:
+            return 0.0
+        return (excess_returns.mean() / downside_std) * np.sqrt(252)
+```
+
+#### BacktestResults
+
+```python
+@dataclass
+class BacktestResults:
+    """Container for backtest output."""
+
+    # Time series data
+    equity_curve: pd.Series
+    daily_returns: pd.Series
+    positions: pd.DataFrame
+    trades: List[Trade]
+
+    # Performance metrics
+    total_return: float
+    annualized_return: float
+    sharpe_ratio: float
+    sortino_ratio: float
+    max_drawdown: float
+    calmar_ratio: float
+    win_rate: float
+    profit_factor: float
+    total_trades: int
+
+    # Period info
+    start_date: str
+    end_date: str
+    trading_days: int
+```
+
+### Usage Examples
+
+#### Basic Backtest
+
+```python
+from tradingagents.backtesting import quick_backtest
+
+# Simple one-liner
+results = quick_backtest(
+    ticker="AAPL",
+    start_date="2024-01-01",
+    end_date="2024-06-30",
+    initial_capital=100000
+)
+
+print(f"Total Return: {results.total_return:.2%}")
+print(f"Sharpe Ratio: {results.sharpe_ratio:.2f}")
+print(f"Max Drawdown: {results.max_drawdown:.2%}")
+```
+
+#### Advanced Configuration
+
+```python
+from tradingagents.backtesting import BacktestEngine, BacktestConfig
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+
+# Configure backtest
+config = BacktestConfig(
+    initial_capital=100000,
+    commission=0.001,
+    slippage=0.0005,
+    position_sizing="fixed_fraction",  # or "fixed_shares", "volatility_scaled"
+    position_size=0.1,  # 10% of portfolio per trade
+    max_positions=5,
+    stop_loss=0.05,     # 5% stop loss
+    take_profit=0.15,   # 15% take profit
+)
+
+# Create strategy using TradingAgents
+ta = TradingAgentsGraph(config=trading_config)
+
+class TradingAgentsStrategy:
+    def generate_signal(self, date: str, ticker: str) -> Signal:
+        state, decision = ta.propagate(ticker, date)
+
+        if "BUY" in decision:
+            return Signal.BUY
+        elif "SELL" in decision:
+            return Signal.SELL
+        return Signal.HOLD
+
+# Run backtest
+engine = BacktestEngine(
+    strategy=TradingAgentsStrategy(),
+    config=config
+)
+
+results = engine.run(
+    tickers=["AAPL", "GOOGL", "MSFT"],
+    start_date="2024-01-01",
+    end_date="2024-06-30"
+)
+
+# Generate report
+engine.generate_report(results, output_path="backtest_report.html")
+```
+
+#### Multi-Ticker Backtest
+
+```python
+# Backtest across multiple tickers
+results = engine.run_multi_ticker(
+    tickers=["AAPL", "GOOGL", "MSFT", "AMZN", "NVDA"],
+    start_date="2024-01-01",
+    end_date="2024-06-30",
+    rebalance_frequency="monthly"  # or "weekly", "daily"
+)
+
+# Compare per-ticker performance
+for ticker, ticker_results in results.per_ticker.items():
+    print(f"{ticker}: {ticker_results.total_return:.2%}")
+```
+
+### Report Generation
+
+```python
+class BacktestReport:
+    """Generate comprehensive backtest reports."""
+
+    def generate_html(self, results: BacktestResults, path: str):
+        """
+        Generate interactive HTML report with:
+        - Equity curve chart
+        - Drawdown chart
+        - Monthly returns heatmap
+        - Trade log table
+        - Performance summary
+        """
+
+    def generate_tearsheet(self, results: BacktestResults, path: str):
+        """Generate PDF tearsheet (requires weasyprint)."""
+```
+
+### Extending the Engine
+
+#### Custom Position Sizing
+
+```python
+class KellyPositionSizer(PositionSizer):
+    """Kelly Criterion position sizing."""
+
+    def calculate_size(self, signal: Signal, portfolio_value: float,
+                      win_rate: float, avg_win: float, avg_loss: float) -> int:
+        """
+        Kelly formula: f* = W - (1-W)/R
+        Where: W = win rate, R = win/loss ratio
+        """
+        if avg_loss == 0:
+            return 0
+
+        win_loss_ratio = avg_win / avg_loss
+        kelly_fraction = win_rate - (1 - win_rate) / win_loss_ratio
+
+        # Use half-Kelly for safety
+        kelly_fraction = max(0, kelly_fraction * 0.5)
+
+        position_value = portfolio_value * kelly_fraction
+        return int(position_value / signal.price)
+
+# Use custom sizer
+engine = BacktestEngine(
+    strategy=my_strategy,
+    position_sizer=KellyPositionSizer()
+)
+```
+
+#### Custom Metrics
+
+```python
+def calmar_ratio(returns: pd.Series, equity_curve: pd.Series) -> float:
+    """Calmar ratio = annualized return / max drawdown."""
+    ann_return = (1 + returns.sum()) ** (252 / len(returns)) - 1
+    max_dd = PerformanceMetrics.max_drawdown(equity_curve)
+    return ann_return / max_dd if max_dd > 0 else 0
+
+# Add to results
+results.calmar_ratio = calmar_ratio(results.daily_returns, results.equity_curve)
+```
+
+---
+
+## 19. Custom Agent Builder
+
+The Custom Agent Builder enables dynamic creation of specialized analysis agents without modifying core code.
+
+### Architecture Overview
+
+```
+tradingagents/custom_agents/
+├── __init__.py           # Module exports
+├── registry.py           # Agent registration system
+├── loader.py             # YAML/JSON loading
+├── builder.py            # Agent construction
+├── integration.py        # Graph integration
+└── templates/            # Example templates
+    ├── crypto_analyst.yaml
+    ├── esg_analyst.yaml
+    └── sector_analyst.yaml
+```
+
+### Core Components
+
+#### AgentRegistry
+
+```python
+class AgentRegistry:
+    """
+    Singleton registry for custom agent definitions.
+
+    Responsibilities:
+    - Store agent configurations
+    - Validate agent definitions
+    - Provide lookup by name/category
+    """
+
+    _instance = None
+
+    def __init__(self):
+        self._agents: Dict[str, AgentDefinition] = {}
+
+    @classmethod
+    def get_instance(cls) -> "AgentRegistry":
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    def register(
+        self,
+        name: str,
+        role: str,
+        system_prompt: str,
+        tools: List[str],
+        category: str = "analyst",
+        output_field: str = None,
+        config: Dict[str, Any] = None
+    ) -> AgentDefinition:
+        """Register a new agent definition."""
+        definition = AgentDefinition(
+            name=name,
+            role=role,
+            system_prompt=system_prompt,
+            tools=tools,
+            category=category,
+            output_field=output_field or f"{name.lower().replace(' ', '_')}_report",
+            config=config or {}
+        )
+        self._agents[name] = definition
+        return definition
+```
+
+#### AgentDefinition
+
+```python
+@dataclass
+class AgentDefinition:
+    """Schema for custom agent configuration."""
+
+    name: str                    # Display name
+    role: str                    # Role description
+    system_prompt: str           # LLM system prompt (supports {ticker} placeholder)
+    tools: List[str]             # Tool names to bind
+    category: str                # "analyst", "researcher", "manager"
+    output_field: str            # State field to write to
+    config: Dict[str, Any]       # Additional configuration
+    description: str = ""        # Human-readable description
+```
+
+#### AgentLoader
+
+```python
+class AgentLoader:
+    """Load agent definitions from YAML/JSON files."""
+
+    def load_file(self, filepath: Union[str, Path]) -> AgentDefinition:
+        """
+        Load agent from YAML file.
+
+        Expected format:
+        ```yaml
+        name: "Crypto Analyst"
+        role: "Cryptocurrency Market Analyst"
+        category: "analyst"
+        description: "Analyzes crypto market correlations"
+
+        system_prompt: |
+          You are a Cryptocurrency Analyst for {ticker}.
+          Analyze crypto exposure and correlations.
+
+        tools:
+          - get_news
+          - get_fundamentals
+          - get_stock_data
+
+        output_field: crypto_report
+
+        config:
+          temperature: 0.3
+          crypto_assets_tracked:
+            - bitcoin
+            - ethereum
+        ```
+        """
+        with open(filepath, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+
+        return self._parse_definition(data)
+
+    def load_directory(self, directory: Union[str, Path]) -> List[AgentDefinition]:
+        """Load all .yaml files from directory."""
+        definitions = []
+        for file in Path(directory).glob("*.yaml"):
+            definitions.append(self.load_file(file))
+        return definitions
+```
+
+#### AgentBuilder
+
+```python
+class AgentBuilder:
+    """Construct runnable agents from definitions."""
+
+    def __init__(self, llm, memory=None):
+        self.llm = llm
+        self.memory = memory
+        self.tool_registry = self._build_tool_registry()
+
+    def build(self, name: str) -> Callable[[AgentState], dict]:
+        """
+        Build agent function from registered definition.
+
+        Returns:
+            Function that takes AgentState and returns state updates
+        """
+        registry = AgentRegistry.get_instance()
+        definition = registry.get(name)
+
+        # Resolve tools
+        tools = [self.tool_registry[t] for t in definition.tools]
+
+        # Bind tools to LLM
+        llm_with_tools = self.llm.bind_tools(tools)
+
+        def agent_func(state: AgentState) -> dict:
+            ticker = state["company_of_interest"]
+
+            # Format prompt with ticker
+            prompt = definition.system_prompt.format(ticker=ticker)
+
+            messages = [
+                SystemMessage(content=prompt),
+                HumanMessage(content=f"Analyze {ticker}")
+            ]
+
+            response = llm_with_tools.invoke(messages)
+
+            return {
+                definition.output_field: response.content,
+                "messages": [response]
+            }
+
+        return agent_func
+
+    def _build_tool_registry(self) -> Dict[str, Callable]:
+        """Map tool names to actual tool functions."""
+        from tradingagents.agents.utils import market_tools, news_tools
+
+        return {
+            "get_news": news_tools.get_news,
+            "get_stock_data": market_tools.get_stock_data,
+            "get_fundamentals": market_tools.get_fundamentals,
+            "get_indicators": market_tools.get_indicators,
+            # ... more tools
+        }
+```
+
+### YAML Schema Reference
+
+```yaml
+# Required fields
+name: "Agent Display Name"      # Unique identifier
+role: "Role Description"        # Shown in agent output
+system_prompt: |                # LLM instructions
+  Your detailed prompt here.
+  Use {ticker} placeholder.
+
+# Optional fields
+category: "analyst"             # analyst, researcher, manager, risk
+description: "Human description"
+output_field: "report_field"    # Defaults to snake_case of name
+
+tools:                          # Available tools
+  - get_news
+  - get_fundamentals
+  - get_stock_data
+  - get_indicators
+  - get_balance_sheet
+  - get_cashflow
+  - get_income_statement
+  - get_insider_sentiment
+  - get_global_news
+
+config:                         # Agent-specific settings
+  temperature: 0.3              # LLM temperature
+  max_tokens: 2000              # Response limit
+  custom_key: "value"           # Arbitrary config
+```
+
+### Usage Examples
+
+#### Method 1: YAML File
+
+```yaml
+# my_analyst.yaml
+name: "ESG Analyst"
+role: "Environmental, Social, Governance Analyst"
+category: "analyst"
+description: "Analyzes company ESG factors"
+
+system_prompt: |
+  You are an ESG (Environmental, Social, Governance) Analyst.
+
+  For {ticker}, analyze:
+  1. Environmental impact and initiatives
+  2. Social responsibility programs
+  3. Corporate governance quality
+  4. ESG ratings from major providers
+  5. Sustainability reporting quality
+
+  Provide an ESG score and investment implications.
+
+tools:
+  - get_news
+  - get_fundamentals
+
+output_field: esg_report
+```
+
+```python
+from tradingagents.custom_agents import load_agents_from_file, build_custom_agent
+
+# Load definition
+load_agents_from_file("my_analyst.yaml")
+
+# Build and use
+agent = build_custom_agent("ESG Analyst", llm)
+result = agent(state)
+print(result["esg_report"])
+```
+
+#### Method 2: Programmatic Registration
+
+```python
+from tradingagents.custom_agents import register_agent, build_custom_agent
+
+# Register directly in code
+register_agent(
+    name="Sector Rotation Analyst",
+    role="Sector Specialist",
+    system_prompt="""You analyze sector rotation patterns for {ticker}.
+
+    Examine:
+    - Current sector positioning
+    - Sector momentum indicators
+    - Economic cycle phase
+    - Relative strength vs other sectors
+
+    Recommend sector allocation adjustments.""",
+    tools=["get_news", "get_stock_data", "get_indicators"],
+    category="analyst"
+)
+
+# Build and use
+agent = build_custom_agent("Sector Rotation Analyst", llm)
+```
+
+#### Method 3: Quick One-Liner
+
+```python
+from tradingagents.custom_agents import create_custom_analyst
+
+# Create agent in one call
+agent = create_custom_analyst(
+    name="Momentum Analyst",
+    role="Technical Momentum Specialist",
+    system_prompt="Analyze momentum indicators for {ticker}...",
+    llm=my_llm,
+    tools=["get_stock_data", "get_indicators"]
+)
+
+result = agent(state)
+```
+
+### Integration with TradingAgentsGraph
+
+```python
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+from tradingagents.custom_agents import CustomAgentIntegration
+
+# Load custom agents
+integration = CustomAgentIntegration()
+integration.load_from_directory("./my_custom_agents/")
+
+# Alternative: register programmatically
+integration.register_programmatic(
+    name="AI Exposure Analyst",
+    role="AI/ML Technology Analyst",
+    system_prompt="Analyze {ticker}'s AI and machine learning initiatives...",
+    tools=["get_news", "get_fundamentals"]
+)
+
+# Create graph with custom agents
+ta = TradingAgentsGraph(config=config)
+integration.inject_into_graph(ta)
+
+# Run analysis - custom agents automatically included
+state, decision = ta.propagate("NVDA", "2024-05-10")
+
+# Access custom reports
+custom_reports = integration.get_custom_reports(state)
+print(custom_reports["AI Exposure Analyst"])
+```
+
+### Extending the Builder
+
+#### Adding Custom Tool Categories
+
+```python
+# Register new tools for custom agents
+from tradingagents.custom_agents.builder import AgentBuilder
+
+class ExtendedAgentBuilder(AgentBuilder):
+    def _build_tool_registry(self) -> Dict[str, Callable]:
+        registry = super()._build_tool_registry()
+
+        # Add custom tools
+        registry["get_crypto_data"] = my_crypto_tool
+        registry["get_alternative_data"] = my_alt_data_tool
+
+        return registry
+```
+
+#### Custom Agent Categories
+
+```python
+# Support new agent categories beyond analyst/researcher/manager
+
+class CustomAgentNode:
+    """Wrapper for custom agent in LangGraph."""
+
+    VALID_CATEGORIES = ["analyst", "researcher", "manager", "risk", "specialist"]
+
+    def __init__(self, definition: AgentDefinition, llm):
+        if definition.category not in self.VALID_CATEGORIES:
+            raise ValueError(f"Invalid category: {definition.category}")
+
+        self.definition = definition
+        self.agent_func = AgentBuilder(llm).build(definition.name)
+
+    def __call__(self, state: AgentState) -> dict:
+        return self.agent_func(state)
+```
+
+### Template Library
+
+The `templates/` directory contains ready-to-use agent definitions:
+
+| Template | Description | Tools |
+|----------|-------------|-------|
+| `crypto_analyst.yaml` | Cryptocurrency exposure analysis | news, fundamentals, stock_data |
+| `esg_analyst.yaml` | ESG factor analysis | news, fundamentals |
+| `sector_analyst.yaml` | Sector rotation analysis | news, stock_data, indicators |
+| `macro_analyst.yaml` | Macroeconomic analysis | global_news, fundamentals |
+| `quant_analyst.yaml` | Quantitative factor analysis | stock_data, indicators |
+
+```python
+# Load all templates
+from tradingagents.custom_agents import load_agents_from_directory
+
+load_agents_from_directory("tradingagents/custom_agents/templates/")
+```
+
+---
+
 ## Appendix: Glossary
 
 | Term | Definition |
@@ -1415,5 +2579,21 @@ pip install -r requirements.txt
 
 ---
 
-**Document Version:** 1.0
+**Document Version:** 2.0
 **Last Updated:** January 2025
+
+---
+
+*This guide covers all TradingAgents features including Options Chain Data, Paper Trading, Backtesting Engine, and Custom Agent Builder.*
+
+---
+
+## Acknowledgements
+
+This project was made possible by the generous contributions of:
+
+- **[Better Stack](https://www.youtube.com/@BetterStackDev)** - This project was inspired by the excellent YouTube video ["I Let AI Argue About a Stock"](https://www.youtube.com/watch?v=ce3_LzVm2Jg), which demonstrated the exciting potential of multi-agent AI systems for financial analysis.
+
+- **[TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents)** - The foundational multi-agent LLM trading framework created by Yijia Xiao, Edward Sun, Di Luo, and Wei Wang at [Tauric Research](https://tauric.ai/).
+
+- **[Claude Code](https://claude.ai/code) & Claude Opus 4.5** by [Anthropic](https://www.anthropic.com/) - All code enhancements and documentation in this extended version were generated with the assistance of Claude Code powered by the Opus 4.5 model.

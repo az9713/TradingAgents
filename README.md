@@ -25,7 +25,21 @@
 
 ---
 
-# TradingAgents: Multi-Agents LLM Financial Trading Framework 
+> ## ⚠️ Important Notice
+>
+> **This is NOT the original TauricResearch/TradingAgents repository.**
+>
+> This project is an **enhanced fork** built on top of the original [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) framework. We have extended the original with additional features including:
+> - 📊 **Options Chain Analysis** - IV surface, Greeks, put/call ratios
+> - 📝 **Paper Trading System** - Risk-free strategy testing
+> - 📈 **Backtesting Engine** - Historical strategy validation
+> - 🔧 **Custom Agent Builder** - Create your own specialized agents
+>
+> **For the original project**, please visit: [github.com/TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents)
+
+---
+
+# TradingAgents: Multi-Agents LLM Financial Trading Framework
 
 > 🎉 **TradingAgents** officially released! We have received numerous inquiries about the work, and we would like to express our thanks for the enthusiasm in our community.
 >
@@ -208,18 +222,36 @@ You can view the full list of configurations in `tradingagents/default_config.py
 
 We welcome contributions from the community! Whether it's fixing a bug, improving documentation, or suggesting a new feature, your input helps make this project better. If you are interested in this line of research, please consider joining our open-source financial AI research community [Tauric Research](https://tauric.ai/).
 
+## Acknowledgements
+
+This project stands on the shoulders of giants. We would like to express our sincere gratitude to:
+
+### Inspiration
+
+- **[Better Stack](https://www.youtube.com/@BetterStackDev)** - This project was inspired by the excellent YouTube video ["I Let AI Argue About a Stock"](https://www.youtube.com/watch?v=ce3_LzVm2Jg), which brilliantly demonstrated the potential of multi-agent AI systems for financial analysis. The engaging presentation sparked our interest in exploring and extending this approach.
+
+### Original Framework
+
+- **[TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents)** - The foundational multi-agent LLM trading framework created by Yijia Xiao, Edward Sun, Di Luo, and Wei Wang at [Tauric Research](https://tauric.ai/). Their innovative work in combining specialized AI agents for collaborative financial analysis laid the groundwork for this enhanced version.
+
+### AI-Assisted Development
+
+- **[Claude Code](https://claude.ai/code) and Claude Opus 4.5** by [Anthropic](https://www.anthropic.com/) - All code enhancements, new features (Paper Trading, Backtesting, Options Analysis, Custom Agent Builder), and comprehensive documentation were generated with the assistance of Claude Code powered by the Opus 4.5 model. This project demonstrates the remarkable capabilities of AI-assisted software development.
+
+---
+
 ## Citation
 
 Please reference our work if you find *TradingAgents* provides you with some help :)
 
 ```
 @misc{xiao2025tradingagentsmultiagentsllmfinancial,
-      title={TradingAgents: Multi-Agents LLM Financial Trading Framework}, 
+      title={TradingAgents: Multi-Agents LLM Financial Trading Framework},
       author={Yijia Xiao and Edward Sun and Di Luo and Wei Wang},
       year={2025},
       eprint={2412.20138},
       archivePrefix={arXiv},
       primaryClass={q-fin.TR},
-      url={https://arxiv.org/abs/2412.20138}, 
+      url={https://arxiv.org/abs/2412.20138},
 }
 ```

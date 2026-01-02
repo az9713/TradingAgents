@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+> **Note:** This is an enhanced fork of the original [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) framework, extended with Options Analysis, Paper Trading, Backtesting, and Custom Agent Builder features.
+
 ## Project Overview
 
 TradingAgents is a multi-agent LLM financial trading framework built with LangGraph. It simulates a trading firm structure with specialized agents (12 total) that collaboratively analyze market conditions and make trading decisions through structured debates.
@@ -245,3 +247,312 @@ Automatic fallback pattern:
 result = route_to_vendor("get_stock_data", symbol, start, end)
 # Tries: yfinance -> alpha_vantage -> local
 ```
+
+---
+
+## Advanced Features
+
+### Options Chain Data
+
+Options analysis tools for derivatives-based insights.
+
+**Location:** `tradingagents/dataflows/options_data.py`, `tradingagents/agents/utils/options_tools.py`
+
+**Available Tools:**
+- `get_options_chain(symbol, expiry_date)` - Full options chain (calls/puts)
+- `get_implied_volatility(symbol, expiry_date)` - IV for options
+- `get_options_greeks(symbol, expiry_date, option_type, strike)` - Delta, gamma, theta, vega
+- `get_put_call_ratio(symbol)` - Market sentiment indicator
+- `get_options_volume(symbol, expiry_date)` - Volume and open interest
+
+**Quick Usage:**
+```python
+from tradingagents.agents.utils.options_tools import get_options_chain, get_put_call_ratio
+
+# Get options chain
+chain = get_options_chain("AAPL", "2024-02-16")
+
+# Get put/call ratio for sentiment
+ratio = get_put_call_ratio("AAPL")
+```
+
+**Configuration:**
+```python
+config["data_vendors"]["options_data"] = "yfinance"  # Default
+```
+
+---
+
+### Paper Trading Simulation
+
+Virtual portfolio system for testing strategies without real money.
+
+**Location:** `tradingagents/paper_trading/`
+
+**Components:**
+| File | Purpose |
+|------|---------|
+| `portfolio.py` | VirtualPortfolio, Position, Order classes |
+| `execution.py` | TradeExecutor with slippage simulation |
+| `persistence.py` | JSON save/load, CSV export |
+| `integration.py` | TradingAgentsGraph integration |
+
+**Quick Usage:**
+```python
+from tradingagents.paper_trading import (
+    VirtualPortfolio,
+    TradeExecutor,
+    PaperTradingIntegration,
+)
+
+# Create portfolio with $100k
+portfolio = VirtualPortfolio(initial_cash=100000.0)
+
+# Manual trading
+portfolio.place_order("AAPL", "buy", 100, 150.00)
+portfolio.place_order("AAPL", "sell", 50, 160.00)
+
+# View status
+print(portfolio.get_total_value({"AAPL": 155.00}))
+print(portfolio.get_summary())
+
+# Integration with TradingAgents
+integration = PaperTradingIntegration(graph=ta_graph, portfolio=portfolio)
+result = integration.analyze_and_trade("AAPL", "2024-01-15", auto_execute=True)
+
+# Save/load portfolio
+from tradingagents.paper_trading import PortfolioPersistence
+persistence = PortfolioPersistence()
+persistence.save(portfolio, "my_portfolio")
+loaded = persistence.load("my_portfolio")
+```
+
+**Features:**
+- Slippage simulation (configurable percentage)
+- Transaction cost modeling
+- Position tracking with P&L
+- Trade history with reasoning
+- JSON persistence and CSV export
+
+---
+
+### Backtesting Engine
+
+Run historical simulations to validate trading strategies.
+
+**Location:** `tradingagents/backtesting/`
+
+**Components:**
+| File | Purpose |
+|------|---------|
+| `engine.py` | BacktestEngine, BacktestResult, quick_backtest() |
+| `portfolio.py` | BacktestPortfolio, Trade, PortfolioSnapshot |
+| `metrics.py` | Performance calculations (Sharpe, Sortino, etc.) |
+| `report.py` | BacktestReporter (JSON, CSV, HTML) |
+
+**Quick Usage:**
+```python
+from tradingagents.backtesting import BacktestEngine, quick_backtest
+
+# Quick backtest (convenience function)
+result = quick_backtest(
+    ticker="AAPL",
+    start_date="2023-01-01",
+    end_date="2023-12-31",
+    initial_capital=100000.0,
+    frequency="weekly",  # "daily", "weekly", "monthly"
+)
+
+# Full control
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+
+graph = TradingAgentsGraph(config=config)
+engine = BacktestEngine(
+    graph=graph,
+    initial_capital=100000.0,
+    position_size_pct=0.1,  # 10% per trade
+    transaction_cost_pct=0.001,  # 0.1% per trade
+)
+
+result = engine.run("NVDA", "2023-01-01", "2023-12-31", frequency="weekly")
+
+# Multi-ticker backtest
+results = engine.run_multi_ticker(
+    tickers=["AAPL", "MSFT", "GOOGL"],
+    start_date="2023-01-01",
+    end_date="2023-12-31",
+)
+
+# Generate reports
+reporter = result.get_reporter()
+reporter.print_summary()           # Console output
+reporter.to_json("backtest.json")  # JSON export
+reporter.to_html("backtest.html")  # HTML report
+reporter.to_csv("./reports/")      # CSV files
+```
+
+**Metrics Calculated:**
+- `total_return_pct` - Total percentage return
+- `cagr` - Compound Annual Growth Rate
+- `sharpe_ratio` - Risk-adjusted returns
+- `sortino_ratio` - Downside-only risk adjustment
+- `calmar_ratio` - Return vs max drawdown
+- `max_drawdown_pct` - Largest peak-to-trough decline
+- `win_rate_pct` - Percentage of winning trades
+- `profit_factor` - Gross profit / gross loss
+- `num_trades`, `num_winning_trades`, `num_losing_trades`
+
+---
+
+### Custom Agent Builder
+
+Create custom AI analysts without modifying core code.
+
+**Location:** `tradingagents/custom_agents/`
+
+**Components:**
+| File | Purpose |
+|------|---------|
+| `registry.py` | AgentRegistry, AgentDefinition |
+| `loader.py` | AgentLoader for YAML configs |
+| `builder.py` | AgentBuilder factory |
+| `integration.py` | CustomAgentIntegration |
+| `templates/` | Example YAML configurations |
+
+**Quick Usage - Programmatic:**
+```python
+from tradingagents.custom_agents import (
+    register_agent,
+    build_custom_agent,
+    create_custom_analyst,
+)
+
+# Register an agent
+register_agent(
+    name="ESG Analyst",
+    role="Environmental, Social, Governance Analyst",
+    system_prompt="""You analyze companies for ESG compliance.
+    Evaluate environmental impact, social responsibility, and governance.
+    Provide an ESG score and risk assessment for {ticker}.""",
+    tools=["get_news", "get_fundamentals"],
+    category="analyst",
+)
+
+# Build the agent
+agent = build_custom_agent("ESG Analyst", llm=my_llm)
+
+# One-liner creation
+agent = create_custom_analyst(
+    name="Sector Analyst",
+    role="Industry Specialist",
+    system_prompt="Analyze sector trends for {ticker}...",
+    tools=["get_stock_data", "get_news"],
+    llm=my_llm,
+)
+```
+
+**Quick Usage - YAML Configuration:**
+```yaml
+# my_analyst.yaml
+name: "Technical Chart Analyst"
+role: "Chart Pattern Specialist"
+category: "analyst"
+description: "Identifies chart patterns and key levels"
+
+system_prompt: |
+  You are a Technical Chart Analyst for {ticker}.
+  Identify support/resistance levels, chart patterns,
+  and provide entry/exit recommendations.
+
+tools:
+  - get_stock_data
+  - get_indicators
+
+output_field: technical_chart_report
+
+config:
+  temperature: 0.2
+```
+
+```python
+from tradingagents.custom_agents import load_agents_from_file, build_custom_agent
+
+# Load from YAML
+load_agents_from_file("my_analyst.yaml")
+agent = build_custom_agent("Technical Chart Analyst", llm=my_llm)
+```
+
+**Integration with Graph:**
+```python
+from tradingagents.custom_agents import CustomAgentIntegration
+
+integration = CustomAgentIntegration()
+integration.load_from_directory("./my_custom_agents/")
+integration.inject_into_graph(ta_graph)
+
+# Custom agents now run with the analysis
+result, decision = ta_graph.propagate("AAPL", "2024-01-15")
+```
+
+**Included Templates:**
+- `esg_analyst.yaml` - ESG analysis
+- `sector_analyst.yaml` - Industry sector analysis
+- `technical_analyst.yaml` - Advanced technical patterns
+- `crypto_analyst.yaml` - Cryptocurrency exposure analysis
+
+---
+
+## Updated File Organization
+
+```
+TradingAgents-main/
+├── cli/
+│   └── main.py              # Interactive CLI (Rich/Typer)
+├── tradingagents/
+│   ├── agents/
+│   │   ├── analysts/        # Market, news, social, fundamentals
+│   │   ├── researchers/     # Bull/bear researchers
+│   │   ├── managers/        # Research and risk managers
+│   │   ├── risk_mgmt/       # Risky/safe/neutral debaters
+│   │   ├── trader/          # Trading agent
+│   │   └── utils/           # States, tools, memory
+│   │       └── options_tools.py  # NEW: Options analysis tools
+│   ├── dataflows/           # Data vendor implementations
+│   │   ├── interface.py     # Vendor routing
+│   │   ├── options_data.py  # NEW: Options chain data
+│   │   └── ...              # Other vendors
+│   ├── graph/               # LangGraph workflow
+│   ├── backtesting/         # NEW: Backtesting engine
+│   │   ├── engine.py        # BacktestEngine, BacktestResult
+│   │   ├── portfolio.py     # BacktestPortfolio, Trade
+│   │   ├── metrics.py       # Performance calculations
+│   │   └── report.py        # Report generation
+│   ├── paper_trading/       # NEW: Paper trading simulation
+│   │   ├── portfolio.py     # VirtualPortfolio, Position, Order
+│   │   ├── execution.py     # TradeExecutor
+│   │   ├── persistence.py   # Save/load functionality
+│   │   └── integration.py   # Graph integration
+│   └── custom_agents/       # NEW: Custom agent builder
+│       ├── registry.py      # Agent registration
+│       ├── loader.py        # YAML loading
+│       ├── builder.py       # Agent factory
+│       ├── integration.py   # Graph integration
+│       └── templates/       # Example YAML configs
+├── docs/                    # Documentation
+├── results/                 # Analysis output (auto-created)
+├── main.py                  # Programmatic entry point
+├── test.py                  # Data vendor testing
+└── requirements.txt
+```
+
+---
+
+## Acknowledgements
+
+This project stands on the shoulders of giants:
+
+- **[Better Stack](https://www.youtube.com/@BetterStackDev)** - Inspired by the YouTube video ["I Let AI Argue About a Stock"](https://www.youtube.com/watch?v=ce3_LzVm2Jg) which brilliantly showcased multi-agent AI for financial analysis.
+
+- **[TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents)** - The original multi-agent LLM trading framework by Yijia Xiao, Edward Sun, Di Luo, and Wei Wang.
+
+- **[Claude Code](https://claude.ai/code) & Claude Opus 4.5** by [Anthropic](https://www.anthropic.com/) - All code enhancements (Paper Trading, Backtesting, Options Analysis, Custom Agent Builder) and documentation were AI-generated.

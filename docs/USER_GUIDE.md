@@ -1,5 +1,7 @@
 # TradingAgents User Guide
 
+> **Note:** This documentation is for an enhanced fork of the original [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) framework, extended with Options Analysis, Paper Trading, Backtesting, and Custom Agent Builder features.
+
 A complete guide for using TradingAgents to analyze stocks and get AI-powered investment recommendations. This guide assumes no prior programming experience.
 
 ---
@@ -14,8 +16,12 @@ A complete guide for using TradingAgents to analyze stocks and get AI-powered in
 6. [Reading the Analysis Reports](#6-reading-the-analysis-reports)
 7. [Customizing Your Analysis](#7-customizing-your-analysis)
 8. [Saving and Reviewing Results](#8-saving-and-reviewing-results)
-9. [Frequently Asked Questions](#9-frequently-asked-questions)
-10. [Troubleshooting](#10-troubleshooting)
+9. [Paper Trading (Virtual Portfolio)](#9-paper-trading-virtual-portfolio)
+10. [Backtesting Your Strategies](#10-backtesting-your-strategies)
+11. [Options Analysis](#11-options-analysis)
+12. [Creating Custom Analysts](#12-creating-custom-analysts)
+13. [Frequently Asked Questions](#13-frequently-asked-questions)
+14. [Troubleshooting](#14-troubleshooting)
 
 ---
 
@@ -689,7 +695,529 @@ Create a simple spreadsheet to track your analyses:
 
 ---
 
-## 9. Frequently Asked Questions
+## 9. Paper Trading (Virtual Portfolio)
+
+Paper trading lets you test your investment strategies with virtual money before risking real capital. This is perfect for learning and validation.
+
+### What is Paper Trading?
+
+Paper trading simulates real trading without real money:
+- Start with virtual capital (e.g., $100,000)
+- Execute buy/sell orders based on AI recommendations
+- Track your portfolio performance over time
+- Learn from mistakes without financial loss
+
+### Getting Started with Paper Trading
+
+**Step 1: Create a Virtual Portfolio**
+
+Using Python (in a script or Jupyter notebook):
+
+```python
+from tradingagents.paper_trading import VirtualPortfolio
+
+# Create portfolio with $100,000 starting capital
+portfolio = VirtualPortfolio(initial_cash=100000.0)
+
+print(f"Starting capital: ${portfolio.cash:,.2f}")
+```
+
+**Step 2: Make Your First Trade**
+
+```python
+# Buy 50 shares of Apple at $175
+order = portfolio.place_order(
+    ticker="AAPL",
+    order_type="buy",
+    quantity=50,
+    price=175.00
+)
+
+print(f"Order placed: {order}")
+print(f"Cash remaining: ${portfolio.cash:,.2f}")
+```
+
+**Step 3: Check Your Portfolio**
+
+```python
+# Get current prices (you can use real prices from yfinance)
+current_prices = {"AAPL": 180.00}
+
+# View portfolio summary
+summary = portfolio.get_summary()
+print(f"Total Value: ${portfolio.get_total_value(current_prices):,.2f}")
+print(f"Positions: {summary['num_positions']}")
+print(f"Unrealized P&L: ${summary.get('unrealized_pnl', 0):,.2f}")
+```
+
+### Automated Paper Trading with AI
+
+Let TradingAgents make decisions and automatically execute paper trades:
+
+```python
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+from tradingagents.paper_trading import (
+    VirtualPortfolio,
+    PaperTradingIntegration,
+)
+
+# Create TradingAgents graph
+graph = TradingAgentsGraph(
+    selected_analysts=["market", "fundamentals", "news"],
+    debug=True
+)
+
+# Create portfolio
+portfolio = VirtualPortfolio(initial_cash=100000.0)
+
+# Create integration
+integration = PaperTradingIntegration(graph=graph, portfolio=portfolio)
+
+# Analyze and trade automatically!
+result = integration.analyze_and_trade(
+    ticker="AAPL",
+    curr_date="2024-01-15",
+    auto_execute=True  # Automatically execute AI recommendations
+)
+
+# View what happened
+print(f"Decision: {result['decision']}")
+print(f"Trade executed: {result['trade_executed']}")
+print(f"Portfolio value: ${portfolio.get_total_value({'AAPL': 175.00}):,.2f}")
+```
+
+### Saving Your Portfolio
+
+Don't lose your progress! Save your portfolio to disk:
+
+```python
+from tradingagents.paper_trading import PortfolioPersistence
+
+persistence = PortfolioPersistence()
+
+# Save portfolio
+persistence.save(portfolio, "my_learning_portfolio")
+print("Portfolio saved!")
+
+# Later, load it back
+loaded_portfolio = persistence.load("my_learning_portfolio")
+print(f"Loaded portfolio with ${loaded_portfolio.cash:,.2f} cash")
+```
+
+### Exporting Trade History
+
+Export your trades for analysis in Excel:
+
+```python
+# Export to CSV
+persistence.export_transactions_csv(portfolio, "my_trades.csv")
+print("Trade history exported to my_trades.csv")
+```
+
+### Paper Trading Tips
+
+| Tip | Why It Matters |
+|-----|----------------|
+| Start small | Learn the system before big virtual positions |
+| Track daily | Review your paper portfolio regularly |
+| Be realistic | Treat it like real money for best learning |
+| Export regularly | Keep records for analysis |
+| Test different strategies | That's what paper trading is for! |
+
+---
+
+## 10. Backtesting Your Strategies
+
+Backtesting runs your strategy against historical data to see how it would have performed.
+
+### What is Backtesting?
+
+- Test TradingAgents' recommendations on **past** market data
+- See if the AI would have made you money historically
+- Calculate performance metrics (Sharpe ratio, drawdown, etc.)
+- Validate strategies before using real capital
+
+### Quick Backtest (One-Liner)
+
+The fastest way to run a backtest:
+
+```python
+from tradingagents.backtesting import quick_backtest
+
+# Run a year-long weekly backtest on Apple
+result = quick_backtest(
+    ticker="AAPL",
+    start_date="2023-01-01",
+    end_date="2023-12-31",
+    initial_capital=100000.0,
+    frequency="weekly"  # Trade once per week
+)
+
+# See the results
+print(f"Total Return: {result.metrics['total_return_pct']:.2f}%")
+print(f"Sharpe Ratio: {result.metrics['sharpe_ratio']:.2f}")
+print(f"Max Drawdown: {result.metrics['max_drawdown_pct']:.2f}%")
+print(f"Win Rate: {result.metrics['win_rate_pct']:.1f}%")
+```
+
+### Full Backtest with Custom Settings
+
+For more control:
+
+```python
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+from tradingagents.backtesting import BacktestEngine
+
+# Create TradingAgents graph
+config = {
+    "llm_provider": "openai",
+    "quick_think_llm": "gpt-4o-mini",
+    "deep_think_llm": "gpt-4o-mini",  # Use cheaper model for backtests
+    "max_debate_rounds": 1,
+}
+graph = TradingAgentsGraph(config=config)
+
+# Create backtest engine
+engine = BacktestEngine(
+    graph=graph,
+    initial_capital=100000.0,
+    position_size_pct=0.1,      # Risk 10% per trade
+    transaction_cost_pct=0.001,  # 0.1% commission
+)
+
+# Run backtest
+result = engine.run(
+    ticker="NVDA",
+    start_date="2023-01-01",
+    end_date="2023-12-31",
+    frequency="weekly"
+)
+
+# Print detailed summary
+result.get_reporter().print_summary()
+```
+
+### Understanding Backtest Results
+
+When a backtest completes, you'll see:
+
+```
+============================================================
+BACKTEST RESULTS: NVDA
+============================================================
+Period: 2023-01-01 to 2023-12-31
+Initial Capital: $100,000.00
+Final Value: $143,250.00
+------------------------------------------------------------
+PERFORMANCE METRICS
+------------------------------------------------------------
+Total Return: 43.25%
+CAGR: 43.25%
+Volatility: 28.50%
+Sharpe Ratio: 1.52
+Sortino Ratio: 2.15
+Max Drawdown: 15.30%
+------------------------------------------------------------
+TRADING STATISTICS
+------------------------------------------------------------
+Total Trades: 24
+Win Rate: 58.3%
+Profit Factor: 1.85
+Winning Trades: 14
+Losing Trades: 10
+============================================================
+```
+
+**Metric Explanations:**
+
+| Metric | What It Means | Good Value |
+|--------|---------------|------------|
+| Total Return | Profit/loss percentage | Positive is good |
+| CAGR | Annualized return | > 10% is solid |
+| Sharpe Ratio | Risk-adjusted return | > 1.0 is good, > 2.0 is excellent |
+| Sortino Ratio | Sharpe but only counts downside risk | > 2.0 is excellent |
+| Max Drawdown | Largest peak-to-trough decline | < 20% is acceptable |
+| Win Rate | Percentage of profitable trades | > 50% is good |
+| Profit Factor | Gross profit ÷ gross loss | > 1.5 is good |
+
+### Generating Backtest Reports
+
+Export your backtest results for sharing or further analysis:
+
+```python
+reporter = result.get_reporter()
+
+# Console summary
+reporter.print_summary()
+
+# JSON export (for programmatic use)
+reporter.to_json("backtest_results.json")
+
+# HTML report (pretty, shareable)
+reporter.to_html("backtest_report.html")
+
+# CSV files (for Excel analysis)
+files = reporter.to_csv("./backtest_reports/")
+print(f"Generated files: {files}")
+```
+
+### Multi-Stock Backtesting
+
+Compare performance across multiple stocks:
+
+```python
+# Backtest multiple stocks
+results = engine.run_multi_ticker(
+    tickers=["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA"],
+    start_date="2023-01-01",
+    end_date="2023-12-31",
+    frequency="weekly"
+)
+
+# Compare results
+for ticker, result in results.items():
+    metrics = result.metrics
+    print(f"{ticker}: Return={metrics['total_return_pct']:.1f}%, "
+          f"Sharpe={metrics['sharpe_ratio']:.2f}")
+```
+
+### Backtest Tips
+
+1. **Use cheaper models for backtests** - Set `quick_think_llm` and `deep_think_llm` to `gpt-4o-mini` to reduce costs
+2. **Start with weekly frequency** - Daily backtests take much longer
+3. **Compare to benchmarks** - How does the strategy compare to just holding SPY?
+4. **Watch for overfitting** - Past performance doesn't guarantee future results
+5. **Test multiple stocks** - A strategy that works on one stock may not work on others
+
+---
+
+## 11. Options Analysis
+
+TradingAgents can analyze options data to enhance trading decisions.
+
+### What Are Options?
+
+Options are contracts giving the right to buy (call) or sell (put) a stock at a specific price. Options data provides:
+- **Implied Volatility (IV)** - Expected future volatility
+- **Put/Call Ratio** - Market sentiment indicator
+- **Greeks** - Sensitivity measures (delta, gamma, theta, vega)
+- **Volume & Open Interest** - Activity levels
+
+### Using Options Analysis
+
+```python
+from tradingagents.agents.utils.options_tools import (
+    get_options_chain,
+    get_implied_volatility,
+    get_put_call_ratio,
+    get_options_greeks,
+    get_options_volume,
+)
+
+# Get put/call ratio (sentiment indicator)
+ratio = get_put_call_ratio("AAPL")
+print(f"Put/Call Ratio: {ratio}")
+# > 1.0 = bearish sentiment, < 1.0 = bullish sentiment
+
+# Get options chain for a specific expiry
+chain = get_options_chain("AAPL", "2024-02-16")
+print(f"Options Chain:\n{chain}")
+
+# Get implied volatility
+iv = get_implied_volatility("AAPL", "2024-02-16")
+print(f"Implied Volatility: {iv}")
+
+# Get Greeks for a specific option
+greeks = get_options_greeks("AAPL", "2024-02-16", "call", 175.0)
+print(f"Option Greeks:\n{greeks}")
+
+# Get volume and open interest
+volume = get_options_volume("AAPL", "2024-02-16")
+print(f"Options Volume:\n{volume}")
+```
+
+### Understanding Options Data
+
+| Indicator | What It Tells You |
+|-----------|-------------------|
+| **Put/Call Ratio** | > 1.0 = bearish (more puts), < 0.7 = bullish (more calls) |
+| **Implied Volatility** | High IV = expected big move, Low IV = expected stability |
+| **Delta** | How much option moves per $1 stock move |
+| **Open Interest** | Number of outstanding contracts (liquidity) |
+| **Volume** | Trading activity today |
+
+### When to Use Options Data
+
+- **Before earnings**: Check IV for expected move magnitude
+- **For sentiment**: Put/call ratio shows market positioning
+- **For confirmation**: High call volume can confirm bullish signals
+- **For timing**: IV crush after events affects options prices
+
+---
+
+## 12. Creating Custom Analysts
+
+Create your own specialized AI analysts without coding expertise using YAML configuration.
+
+### Why Create Custom Analysts?
+
+The default analysts cover common scenarios, but you might want:
+- **Industry-specific analysis** (e.g., pharma, real estate)
+- **ESG/sustainability focus**
+- **Regional expertise** (e.g., China market specialist)
+- **Alternative data focus** (e.g., crypto correlation analyst)
+
+### Creating a Custom Analyst (YAML Method)
+
+**Step 1: Create a YAML File**
+
+Create a file called `my_analyst.yaml`:
+
+```yaml
+name: "ESG Analyst"
+role: "Environmental, Social, Governance Specialist"
+category: "analyst"
+description: "Analyzes companies for ESG compliance and sustainability"
+
+system_prompt: |
+  You are an ESG (Environmental, Social, Governance) Analyst.
+
+  For {ticker}, analyze:
+
+  ENVIRONMENTAL:
+  - Carbon footprint and emissions
+  - Climate risk exposure
+  - Environmental regulations compliance
+
+  SOCIAL:
+  - Employee relations and diversity
+  - Community impact
+  - Supply chain ethics
+
+  GOVERNANCE:
+  - Board independence
+  - Executive compensation
+  - Shareholder rights
+
+  Provide:
+  1. ESG Score (1-100) for each category
+  2. Key ESG risks identified
+  3. ESG-based investment recommendation
+
+tools:
+  - get_news
+  - get_fundamentals
+
+output_field: esg_report
+```
+
+**Step 2: Load and Use Your Analyst**
+
+```python
+from tradingagents.custom_agents import (
+    load_agents_from_file,
+    build_custom_agent,
+    CustomAgentIntegration,
+)
+from langchain_openai import ChatOpenAI
+
+# Load the custom analyst
+load_agents_from_file("my_analyst.yaml")
+
+# Build it with an LLM
+llm = ChatOpenAI(model="gpt-4o-mini")
+agent = build_custom_agent("ESG Analyst", llm=llm)
+
+# Use it manually
+result = agent({"company_of_interest": "AAPL", "trade_date": "2024-01-15"})
+print(result["custom_reports"]["esg_report"])
+```
+
+### Pre-Built Custom Analyst Templates
+
+TradingAgents includes several templates in `tradingagents/custom_agents/templates/`:
+
+| Template | Focus Area |
+|----------|------------|
+| `esg_analyst.yaml` | ESG and sustainability analysis |
+| `sector_analyst.yaml` | Industry sector and competition |
+| `technical_analyst.yaml` | Advanced chart patterns |
+| `crypto_analyst.yaml` | Cryptocurrency exposure |
+
+Use them as starting points:
+
+```python
+from pathlib import Path
+
+# Load all templates
+from tradingagents.custom_agents import load_agents_from_directory
+
+templates_dir = Path("tradingagents/custom_agents/templates")
+load_agents_from_directory(templates_dir)
+
+# Now all template agents are available
+```
+
+### Integrating Custom Analysts with TradingAgents
+
+Add your custom analysts to the main analysis pipeline:
+
+```python
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+from tradingagents.custom_agents import CustomAgentIntegration
+
+# Create TradingAgents graph
+graph = TradingAgentsGraph(
+    selected_analysts=["market", "fundamentals", "news"],
+)
+
+# Create integration and load custom agents
+integration = CustomAgentIntegration()
+integration.load_from_file("my_analyst.yaml")
+integration.inject_into_graph(graph)
+
+# Run analysis - now includes your custom analyst!
+state, decision = graph.propagate("AAPL", "2024-01-15")
+
+# Access custom agent reports
+custom_reports = integration.get_custom_reports(state)
+print(custom_reports.get("ESG Analyst"))
+```
+
+### Quick Custom Agent (One-Liner)
+
+For simple cases, create an agent without YAML:
+
+```python
+from tradingagents.custom_agents import create_custom_analyst
+from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(model="gpt-4o-mini")
+
+agent = create_custom_analyst(
+    name="China Market Analyst",
+    role="China Market Specialist",
+    system_prompt="""You analyze the China market exposure for {ticker}.
+    Evaluate revenue from China, regulatory risks, and geopolitical factors.
+    Provide a China risk score and recommendations.""",
+    tools=["get_news", "get_fundamentals"],
+    llm=llm,
+)
+```
+
+### Custom Analyst Best Practices
+
+| Practice | Why |
+|----------|-----|
+| Keep prompts focused | One specific area per analyst |
+| Use clear output format | Makes parsing easier |
+| Test with known stocks | Validate before relying on it |
+| Include relevant tools | Don't give tools it won't use |
+| Version your YAML files | Track changes over time |
+
+---
+
+## 13. Frequently Asked Questions
 
 ### General Questions
 
@@ -744,7 +1272,7 @@ A: Check the error message. Common fixes:
 
 ---
 
-## 10. Troubleshooting
+## 14. Troubleshooting
 
 ### Problem: "python: command not found"
 
@@ -854,6 +1382,18 @@ If you're still stuck:
 
 ---
 
-**Document Version:** 1.0
+**Document Version:** 2.0
 **Last Updated:** January 2025
-**Need Help?** See [Troubleshooting](#10-troubleshooting) or file a GitHub issue.
+**Need Help?** See [Troubleshooting](#14-troubleshooting) or file a GitHub issue.
+
+---
+
+## Acknowledgements
+
+This project was made possible by the generous contributions of:
+
+- **[Better Stack](https://www.youtube.com/@BetterStackDev)** - This project was inspired by the excellent YouTube video ["I Let AI Argue About a Stock"](https://www.youtube.com/watch?v=ce3_LzVm2Jg), which demonstrated the exciting potential of multi-agent AI systems for financial analysis.
+
+- **[TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents)** - The foundational multi-agent LLM trading framework created by Yijia Xiao, Edward Sun, Di Luo, and Wei Wang at [Tauric Research](https://tauric.ai/).
+
+- **[Claude Code](https://claude.ai/code) & Claude Opus 4.5** by [Anthropic](https://www.anthropic.com/) - All code enhancements and documentation in this extended version were generated with the assistance of Claude Code powered by the Opus 4.5 model.

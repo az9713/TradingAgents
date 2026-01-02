@@ -1,6 +1,8 @@
 # Quick Start Guide
 
-Get started with TradingAgents in minutes! This guide provides 10 hands-on use cases that progressively introduce you to the system's capabilities.
+> **Note:** This documentation is for an enhanced fork of the original [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) framework, extended with Options Analysis, Paper Trading, Backtesting, and Custom Agent Builder features.
+
+Get started with TradingAgents in minutes! This guide provides 14 hands-on use cases that progressively introduce you to the system's capabilities, including Paper Trading, Backtesting, Options Analysis, and Custom Agents.
 
 ---
 
@@ -517,6 +519,285 @@ similar = memory.retrieve_similar_situations(current_context)
 
 ---
 
+## Use Case 11: Paper Trading - Test Without Risk
+
+**Goal:** Practice trading with virtual money before risking real capital.
+
+**What You'll Learn:** How to simulate trades and track your portfolio.
+
+### Quick Win: Your First Virtual Trade
+
+```python
+from tradingagents.paper_trading import PaperTradingEngine
+
+# Start with $100,000 virtual capital
+engine = PaperTradingEngine(initial_cash=100000)
+
+# Buy 50 shares of Apple at current price
+engine.buy("AAPL", shares=50, price=185.00)
+
+# Check your portfolio
+print(engine.get_portfolio_summary())
+# Output:
+# Cash: $90,750.00
+# Positions:
+#   AAPL: 50 shares @ $185.00 = $9,250.00
+# Total Value: $100,000.00
+```
+
+### Quick Win: Track Your Performance
+
+```python
+# Later, sell with profit
+engine.sell("AAPL", shares=25, price=195.00)
+
+# Check realized profit
+print(f"Realized P&L: ${engine.get_realized_pnl():.2f}")
+# Output: Realized P&L: $250.00
+
+# Get full performance report
+report = engine.get_performance_report()
+print(f"Win Rate: {report['win_rate']:.1%}")
+print(f"Total Return: {report['total_return']:.2%}")
+```
+
+### Quick Win: Integrate with Analysis
+
+```python
+from tradingagents.graph.trading_graph import TradingAgentsGraph
+from tradingagents.paper_trading import PaperTradingEngine
+
+# Run AI analysis
+ta = TradingAgentsGraph()
+state, decision = ta.propagate("NVDA", "2024-05-10")
+
+# Execute based on recommendation
+engine = PaperTradingEngine(initial_cash=50000)
+if "BUY" in decision:
+    engine.buy("NVDA", shares=20, price=875.00)
+    print("Executed BUY based on AI recommendation!")
+```
+
+**Why Paper Trade?** Test strategies without losing real money. Build confidence before live trading.
+
+---
+
+## Use Case 12: Backtesting - Validate Your Strategies
+
+**Goal:** Test how the AI would have performed historically.
+
+**What You'll Learn:** How to backtest and understand performance metrics.
+
+### Quick Win: One-Line Backtest
+
+```python
+from tradingagents.backtesting import quick_backtest
+
+# Test AAPL strategy for 6 months
+results = quick_backtest(
+    ticker="AAPL",
+    start_date="2024-01-01",
+    end_date="2024-06-30",
+    initial_capital=100000
+)
+
+# View key metrics
+print(f"Total Return: {results.total_return:.2%}")
+print(f"Sharpe Ratio: {results.sharpe_ratio:.2f}")
+print(f"Max Drawdown: {results.max_drawdown:.2%}")
+print(f"Win Rate: {results.win_rate:.1%}")
+```
+
+### Quick Win: Multi-Stock Backtest
+
+```python
+from tradingagents.backtesting import BacktestEngine
+
+# Test across tech stocks
+engine = BacktestEngine(initial_capital=100000)
+results = engine.run(
+    tickers=["AAPL", "MSFT", "GOOGL"],
+    start_date="2024-01-01",
+    end_date="2024-06-30"
+)
+
+# Compare per-stock performance
+for ticker, perf in results.per_ticker.items():
+    print(f"{ticker}: {perf.total_return:.2%}")
+```
+
+### Understanding Backtest Metrics
+
+| Metric | Good Value | What It Means |
+|--------|------------|---------------|
+| Sharpe Ratio | > 1.0 | Good risk-adjusted returns |
+| Max Drawdown | < 20% | Controlled losses |
+| Win Rate | > 50% | More winners than losers |
+| Profit Factor | > 1.5 | Profits exceed losses |
+
+**Why Backtest?** Past performance doesn't guarantee future results, but it helps validate strategies aren't fundamentally flawed.
+
+---
+
+## Use Case 13: Options Analysis - Advanced Market Insights
+
+**Goal:** Use options data to enhance trading decisions.
+
+**What You'll Learn:** How to interpret options market sentiment.
+
+### Quick Win: Check Put/Call Ratio
+
+```python
+from tradingagents.agents.utils.options_tools import get_put_call_ratio
+
+# Get market sentiment from options
+result = get_put_call_ratio("AAPL")
+print(result)
+# Output:
+# Put/Call Ratio: 0.85
+# Interpretation: Neutral (traders are balanced)
+# Put Volume: 125,000
+# Call Volume: 147,000
+```
+
+**Interpreting Put/Call Ratio:**
+- **< 0.7:** Bullish sentiment (more calls being bought)
+- **0.7-1.0:** Neutral sentiment
+- **> 1.0:** Bearish sentiment (more puts being bought)
+
+### Quick Win: Find Max Pain Price
+
+```python
+from tradingagents.agents.utils.options_tools import get_max_pain
+
+# Where do most options expire worthless?
+max_pain = get_max_pain("AAPL", "2024-02-16")
+print(f"Max Pain Price: ${max_pain}")
+# Output: Max Pain Price: $182.50
+```
+
+**Why Max Pain Matters:** Stocks tend to gravitate toward max pain as expiration approaches.
+
+### Quick Win: Spot Unusual Activity
+
+```python
+from tradingagents.agents.utils.options_tools import analyze_unusual_activity
+
+# Find unusual options volume
+unusual = analyze_unusual_activity("TSLA", threshold=2.0)
+for alert in unusual:
+    print(f"Strike: ${alert['strike']}, Type: {alert['type']}")
+    print(f"Volume: {alert['volume']} (vs avg: {alert['avg_volume']})")
+    print(f"Signal: {alert['interpretation']}")
+```
+
+**Why Track Unusual Activity?** Large options bets often precede big moves - someone might know something!
+
+---
+
+## Use Case 14: Custom Agents - Build Your Own Analyst
+
+**Goal:** Create specialized analysts for your specific needs.
+
+**What You'll Learn:** How to extend TradingAgents with custom analysis.
+
+### Quick Win: Create ESG Analyst (YAML Method)
+
+Create file `my_esg_analyst.yaml`:
+```yaml
+name: "ESG Analyst"
+role: "Environmental, Social, Governance Specialist"
+category: "analyst"
+description: "Evaluates companies on sustainability factors"
+
+system_prompt: |
+  You are an ESG (Environmental, Social, Governance) Analyst.
+
+  For {ticker}, evaluate:
+  1. Environmental impact and carbon footprint
+  2. Social responsibility and labor practices
+  3. Corporate governance quality
+  4. ESG ratings from major providers
+
+  Provide an ESG score (1-10) and investment implications.
+
+tools:
+  - get_news
+  - get_fundamentals
+
+output_field: esg_report
+```
+
+Use it:
+```python
+from tradingagents.custom_agents import load_agents_from_file, build_custom_agent
+from langchain_openai import ChatOpenAI
+
+# Load and build
+load_agents_from_file("my_esg_analyst.yaml")
+llm = ChatOpenAI(model="gpt-4o-mini")
+agent = build_custom_agent("ESG Analyst", llm)
+
+# Run analysis
+result = agent({"company_of_interest": "AAPL", "trade_date": "2024-05-10"})
+print(result["esg_report"])
+```
+
+### Quick Win: One-Line Custom Analyst
+
+```python
+from tradingagents.custom_agents import create_custom_analyst
+from langchain_openai import ChatOpenAI
+
+# Create crypto exposure analyst in one line
+agent = create_custom_analyst(
+    name="Crypto Analyst",
+    role="Cryptocurrency Exposure Specialist",
+    system_prompt="Analyze {ticker}'s exposure to cryptocurrency and blockchain technology...",
+    llm=ChatOpenAI(model="gpt-4o-mini"),
+    tools=["get_news", "get_fundamentals"]
+)
+
+# Use immediately
+result = agent({"company_of_interest": "MSTR", "trade_date": "2024-05-10"})
+```
+
+### Quick Win: Programmatic Registration
+
+```python
+from tradingagents.custom_agents import register_agent, build_custom_agent
+
+# Register without YAML
+register_agent(
+    name="Dividend Analyst",
+    role="Income Investment Specialist",
+    system_prompt="""Analyze {ticker} for dividend investing:
+    - Dividend yield and history
+    - Payout ratio sustainability
+    - Dividend growth rate
+    - Coverage by free cash flow""",
+    tools=["get_fundamentals", "get_news"],
+    category="analyst"
+)
+
+# Now use it anywhere
+agent = build_custom_agent("Dividend Analyst", llm)
+```
+
+### Custom Agent Ideas
+
+| Agent Type | Focus Area | Use Case |
+|------------|------------|----------|
+| ESG Analyst | Sustainability | Ethical investing |
+| Crypto Analyst | Blockchain exposure | Tech stock analysis |
+| Dividend Analyst | Income investing | Retirement portfolios |
+| Sector Rotation | Economic cycles | Tactical allocation |
+| Macro Analyst | Economic indicators | Market timing |
+
+**Why Custom Agents?** Tailor the analysis to YOUR investment style and criteria!
+
+---
+
 ## Quick Reference Card
 
 ### Essential Commands
@@ -594,20 +875,29 @@ pip install -r requirements.txt
 
 ## Next Steps
 
-Now that you've completed these 10 use cases, you're ready to:
+Now that you've completed these 14 use cases, you're ready to:
 
 1. **Read the full User Guide** (`docs/USER_GUIDE.md`)
    - Deeper understanding of all features
-   - Advanced configuration options
+   - Paper Trading and Backtesting guides
+   - Options analysis tutorials
+   - Custom Agent creation
 
 2. **Explore the Developer Guide** (`docs/DEVELOPER_GUIDE.md`)
-   - Learn how to customize the system
-   - Add new data sources
-   - Create custom analysts
+   - Technical architecture of new features
+   - Extend Paper Trading with custom slippage models
+   - Add custom backtesting metrics
+   - Build custom tools for your agents
 
 3. **Check the Architecture Guide** (`docs/ARCHITECTURE.md`)
    - Understand the system design
    - Learn about the agent pipeline
+
+4. **Explore Advanced Features**
+   - Paper Trading: Build and test trading strategies risk-free
+   - Backtesting: Validate strategies against historical data
+   - Options Analysis: Leverage derivatives data for better signals
+   - Custom Agents: Create analysts tailored to your investment style
 
 ---
 
@@ -620,3 +910,13 @@ Now that you've completed these 10 use cases, you're ready to:
 ---
 
 *Happy Trading! Remember: This is an educational tool. Always do your own research before making investment decisions.*
+
+---
+
+## Acknowledgements
+
+This project was made possible by:
+
+- **[Better Stack](https://www.youtube.com/@BetterStackDev)** - Inspired by ["I Let AI Argue About a Stock"](https://www.youtube.com/watch?v=ce3_LzVm2Jg)
+- **[TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents)** - The original multi-agent trading framework
+- **[Claude Code](https://claude.ai/code) & Claude Opus 4.5** - AI-generated code and documentation
